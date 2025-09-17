@@ -1,0 +1,143 @@
+{
+  "name": "Voice (GDrive → Whisper → Obsidian → Suggestions)",
+  "nodes": [
+    {
+      "id": "TriggerVoice",
+      "name": "Google Drive Trigger: New Audio in Voice Folder",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [100, 100],
+      "parameters": {
+        "watchFor": "file",
+        "operation": "watch",
+        "limit": 1,
+        "filters": {
+          "parents": "={{$env.GDRIVE_FOLDER_VOICE}}"
+        }
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "={{$env.GOOGLE_OAUTH_ID}}",
+          "name": "Google API"
+        }
+      }
+    },
+    {
+      "id": "DownloadAudio",
+      "name": "Google Drive: Download File",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [320, 100],
+      "parameters": {
+        "operation": "download",
+        "fileId": "={{$json[\"id\"]}}"
+      },
+      "credentials": {
+        "googleApi": {
+          "id": "={{$env.GOOGLE_OAUTH_ID}}",
+          "name": "Google API"
+        }
+      }
+    },
+    {
+      "id": "Transcribe",
+      "name": "Transcribe via Whisper (exec or HTTP)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 2,
+      "position": [540, 100],
+      "parameters": {
+        "command": "={{$env.WHISPER_CMD || ('curl -s -F \\\"file=@' + $binary.data.fileName + '\\\" ' + $env.WHISPER_HTTP)}}",
+        "options": {
+          "shell": "/bin/bash"
+        }
+      }
+    },
+    {
+      "id": "FormatMarkdown",
+      "name": "Function: Format Transcript to Markdown",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [760, 100],
+      "parameters": {
+        "functionCode": "try {\n  const now = new Date();\n  const yyyy = now.getFullYear();\n  const mm = String(now.getMonth()+1).padStart(2,'0');\n  const dd = String(now.getDate()).padStart(2,'0');\n  const base = `${yyyy}-${mm}-${dd}`;\n  const title = ($json.fileName || 'voice-note').replace(/\n/g,' ').replace(/\s+/g,' ').trim();\n  const mdTitle = `# ${title}`;\n  const transcript = $json.stdout || $json.text || $json.transcript || '';\n  const content = `${mdTitle}\n\n${transcript}\n`;\n  const filePath = `/BrainDump/${base}-${title}.md`;\n  return [{ filePath, content, title }];\n} catch (e) {\n  return [{ error: e.message }];\n}"
+      }
+    },
+    {
+      "id": "WriteObsidian",
+      "name": "Write File: Obsidian Vault",
+      "type": "n8n-nodes-base.writeBinaryFile",
+      "typeVersion": 1,
+      "position": [980, 100],
+      "parameters": {
+        "fileName": "={{$env.OBSIDIAN_VAULT_PATH + $json.filePath}}",
+        "dataPropertyName": "data",
+        "useRawText": true,
+        "rawText": "={{$json.content}}"
+      }
+    },
+    {
+      "id": "Extract",
+      "name": "LLM: Extract Tags/Tasks/Events",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 3,
+      "position": [1200, 100],
+      "credentials": {
+        "openAiApi": {
+          "id": "={{$env.OPENAI_API_KEY}}",
+          "name": "OpenAI API"
+        }
+      },
+      "parameters": {
+        "operation": "chatCompletion",
+        "model": "gpt-4o-mini",
+        "messages": [
+          {
+            "role": "system",
+            "content": "Extract JSON: { tags: string[], tasks: string[], events: [ { title: string, when: string } ] }"
+          },
+          {
+            "role": "user",
+            "content": "{{$json.content}}"
+          }
+        ],
+        "responseFormat": "json"
+      }
+    },
+    {
+      "id": "CreateSuggestion",
+      "name": "Notion: Create Suggestion",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2,
+      "position": [1420, 100],
+      "credentials": {
+        "notionApi": {
+          "id": "={{$env.NOTION_TOKEN}}",
+          "name": "Notion API"
+        }
+      },
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "create",
+        "databaseId": "={{$env.NOTION_DB_SUGGESTIONS}}",
+        "propertiesUi": {
+          "property": [
+            { "key": "Title", "type": "title", "title": [{ "text": { "content": "={{$json.title}}" } }] },
+            { "key": "Tags", "type": "multi_select", "multiSelectValues": "={{$json.data.tags || []}}" },
+            { "key": "Type", "type": "select", "selectValue": "Note" }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "TriggerVoice": { "main": [[ { "node": "DownloadAudio", "type": "main", "index": 0 } ]] },
+    "DownloadAudio": { "main": [[ { "node": "Transcribe", "type": "main", "index": 0 } ]] },
+    "Transcribe": { "main": [[ { "node": "FormatMarkdown", "type": "main", "index": 0 } ]] },
+    "FormatMarkdown": { "main": [[ { "node": "WriteObsidian", "type": "main", "index": 0 }, { "node": "Extract", "type": "main", "index": 0 } ]] },
+    "Extract": { "main": [[ { "node": "CreateSuggestion", "type": "main", "index": 0 } ]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}
+
+

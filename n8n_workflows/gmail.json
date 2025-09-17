@@ -1,0 +1,124 @@
+{
+  "name": "Gmail (Label Trigger → Classify → Notion/Digest)",
+  "nodes": [
+    {
+      "id": "TriggerGmail",
+      "name": "Gmail Trigger: New Label",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1,
+      "position": [100, 100],
+      "parameters": { "labelIds": "={{$env.GMAIL_LABEL}}" },
+      "credentials": { "gmailOAuth2": { "id": "={{$env.GOOGLE_OAUTH_ID}}", "name": "Gmail OAuth2" } }
+    },
+    {
+      "id": "Classify",
+      "name": "Function: Classify Email",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [320, 100],
+      "parameters": {
+        "functionCode": "try {\n  const subj = $json.subject || '';\n  const body = $json.text || $json.snippet || '';\n  const actionablePatterns = [/action required/i, /due|deadline/i, /please review/i];\n  const actionable = actionablePatterns.some(re => re.test(subj) || re.test(body));\n  return [{ actionable, subj, body }];\n} catch (e) { return [{ error: e.message }] }"
+      }
+    },
+    {
+      "id": "IfActionable",
+      "name": "IF: actionable",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [540, 100],
+      "parameters": { "conditions": { "boolean": [{ "value1": "={{$json.actionable}}" }] } }
+    },
+    {
+      "id": "CreateTaskSuggestion",
+      "name": "Notion: Create Suggestion (Task)",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2,
+      "position": [760, 60],
+      "credentials": { "notionApi": { "id": "={{$env.NOTION_TOKEN}}", "name": "Notion API" } },
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "create",
+        "databaseId": "={{$env.NOTION_DB_SUGGESTIONS}}",
+        "propertiesUi": {
+          "property": [
+            { "key": "Title", "type": "title", "title": [{ "text": { "content": "={{$json.subj}}" } }] },
+            { "key": "Type", "type": "select", "selectValue": "Task" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "AppendDigest",
+      "name": "Append to Daily Digest Buffer",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [760, 140],
+      "parameters": {
+        "keepOnlySet": false,
+        "values": { "string": [ { "name": "digest_entry", "value": "={{$json.subj + ' — ' + ($json.body || '').slice(0,200)}}" } ] }
+      }
+    },
+    {
+      "id": "CronDigest",
+      "name": "Cron: 23:55 Daily",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [100, 280],
+      "parameters": { "triggerTimes": [{ "hour": 23, "minute": 55 }] }
+    },
+    {
+      "id": "SummarizeDigest",
+      "name": "LLM: Summarize Daily Digest",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 3,
+      "position": [320, 280],
+      "credentials": { "openAiApi": { "id": "={{$env.OPENAI_API_KEY}}", "name": "OpenAI API" } },
+      "parameters": {
+        "operation": "chatCompletion",
+        "model": "gpt-4o-mini",
+        "messages": [
+          { "role": "system", "content": "Summarize the day's informational emails into a concise digest." },
+          { "role": "user", "content": "{{$json.digest_entry}}" }
+        ]
+      }
+    },
+    {
+      "id": "WriteDigestFile",
+      "name": "Write File: Daily Digest",
+      "type": "n8n-nodes-base.writeBinaryFile",
+      "typeVersion": 1,
+      "position": [540, 280],
+      "parameters": {
+        "fileName": "={{$env.OBSIDIAN_VAULT_PATH + '/Emails/Digests/Digest-' + new Date().toISOString().slice(0,10) + '.md'}}",
+        "useRawText": true,
+        "rawText": "={{$json.choices[0].message.content}}"
+      }
+    },
+    {
+      "id": "PushDigestNotion",
+      "name": "Notion: Push Digest to Knowledge",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2,
+      "position": [760, 280],
+      "credentials": { "notionApi": { "id": "={{$env.NOTION_TOKEN}}", "name": "Notion API" } },
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "create",
+        "databaseId": "={{$env.NOTION_DB_KNOWLEDGE}}",
+        "propertiesUi": { "property": [ { "key": "Title", "type": "title", "title": [{ "text": { "content": "={{'Email Digest ' + new Date().toISOString().slice(0,10)}}" } }] } ] },
+        "blocksUi": { "block": [ { "type": "paragraph", "text": "={{$json.choices[0].message.content}}" } ] }
+      }
+    }
+  ],
+  "connections": {
+    "TriggerGmail": { "main": [[ { "node": "Classify", "type": "main", "index": 0 } ]] },
+    "Classify": { "main": [[ { "node": "IfActionable", "type": "main", "index": 0 } ]] },
+    "IfActionable": { "main": [[ { "node": "CreateTaskSuggestion", "type": "main", "index": 0 } ], [ { "node": "AppendDigest", "type": "main", "index": 0 } ]] },
+    "CronDigest": { "main": [[ { "node": "SummarizeDigest", "type": "main", "index": 0 } ]] },
+    "SummarizeDigest": { "main": [[ { "node": "WriteDigestFile", "type": "main", "index": 0 }, { "node": "PushDigestNotion", "type": "main", "index": 0 } ]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}
+
+

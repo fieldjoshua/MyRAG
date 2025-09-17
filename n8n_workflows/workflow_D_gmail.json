@@ -1,0 +1,35 @@
+{
+  "name": "workflow_D_gmail.json",
+  "nodes": [
+    {
+      "parameters": {
+        "operation": "create",
+        "databaseId": "={{$env.NOTION_DB_TASKS_ID}}",
+        "propertiesUi": {
+          "property": [
+            { "key": "Title", "type": "title", "title": [{ "text": { "content": "={{$json[\"title\"]}}" } }] }
+          ]
+        }
+      },
+      "id": "NotionTask",
+      "name": "Notion: Create Task",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 1,
+      "position": [400, 200],
+      "credentials": { "notionApi": { "id": "={{$env.NOTION_TOKEN}}", "name": "Notion API" } }
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": "={{$env.GOOGLE_DRIVE_MEETINGS_FOLDER_ID}}"
+      },
+      "id": "DriveDownload",
+      "name": "Google Drive: Download",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [200, 200],
+      "credentials": { "googleApi": { "id": "={{$env.GOOGLE_CLIENT_ID}}", "name": "Google API" } }
+    }
+  ],
+  "connections": {}
+}

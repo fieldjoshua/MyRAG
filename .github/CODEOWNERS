@@ -1,0 +1,5 @@
+# Require review for critical areas
+n8n_workflows/*  @your-github-handle
+.github/*        @your-github-handle
+docs/*           @your-github-handle
+

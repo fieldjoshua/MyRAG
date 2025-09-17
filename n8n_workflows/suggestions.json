@@ -1,0 +1,80 @@
+{
+  "name": "Suggestions → Tasks/Calendar",
+  "nodes": [
+    {
+      "id": "TriggerNotion",
+      "name": "Notion Trigger: Approved Suggestions",
+      "type": "n8n-nodes-base.notionTrigger",
+      "typeVersion": 1,
+      "position": [100, 100],
+      "parameters": {
+        "databaseId": "={{$env.NOTION_DB_SUGGESTIONS}}",
+        "filters": [ { "property": "Approved", "checkbox": { "equals": true } } ]
+      },
+      "credentials": { "notionApi": { "id": "={{$env.NOTION_TOKEN}}", "name": "Notion API" } }
+    },
+    {
+      "id": "BranchType",
+      "name": "IF: Type",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [320, 100],
+      "parameters": {
+        "conditions": { "string": [ { "value1": "={{$json.properties.Type.select.name}}", "operation": "equals", "value2": "Task" } ] }
+      }
+    },
+    {
+      "id": "CreateTask",
+      "name": "Notion: Create Task",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2,
+      "position": [540, 60],
+      "credentials": { "notionApi": { "id": "={{$env.NOTION_TOKEN}}", "name": "Notion API" } },
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "create",
+        "databaseId": "={{$env.NOTION_DB_TASKS}}",
+        "propertiesUi": { "property": [ { "key": "Title", "type": "title", "title": [{ "text": { "content": "={{$json.properties.Name.title[0].text.content}}" } }] } ] }
+      }
+    },
+    {
+      "id": "CreateGCalEvent",
+      "name": "Google Calendar: Create Event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 3,
+      "position": [540, 140],
+      "credentials": { "googleCalendarOAuth2Api": { "id": "={{$env.GOOGLE_OAUTH_ID}}", "name": "Google OAuth" } },
+      "parameters": {
+        "operation": "create",
+        "calendarId": "={{$env.GCAL_CALENDAR_ID}}",
+        "start": "={{$json.properties.When.date.start}}",
+        "end": "={{$json.properties.When.date.end || $json.properties.When.date.start}}",
+        "summary": "={{$json.properties.Name.title[0].text.content}}"
+      }
+    },
+    {
+      "id": "WriteBackLinks",
+      "name": "Notion: Update Suggestion w/ Links",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2,
+      "position": [760, 100],
+      "credentials": { "notionApi": { "id": "={{$env.NOTION_TOKEN}}", "name": "Notion API" } },
+      "parameters": {
+        "resource": "page",
+        "operation": "update",
+        "pageId": "={{$json.id}}",
+        "propertiesUi": { "property": [ { "key": "Linked", "type": "checkbox", "checkboxValue": true } ] }
+      }
+    }
+  ],
+  "connections": {
+    "TriggerNotion": { "main": [[ { "node": "BranchType", "type": "main", "index": 0 } ]] },
+    "BranchType": { "main": [[ { "node": "CreateTask", "type": "main", "index": 0 } ], [ { "node": "CreateGCalEvent", "type": "main", "index": 0 } ]] },
+    "CreateTask": { "main": [[ { "node": "WriteBackLinks", "type": "main", "index": 0 } ]] },
+    "CreateGCalEvent": { "main": [[ { "node": "WriteBackLinks", "type": "main", "index": 0 } ]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}
+
+

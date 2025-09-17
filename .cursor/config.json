@@ -1,0 +1,13 @@
+{
+  "rules": [
+    "Always keep JSON valid when editing workflows.",
+    "Prefer gpt-4o-mini for summaries unless explicitly told otherwise.",
+    "Insert fact-check steps before saving to Notion when tag = factcheck.",
+    "Ensure Obsidian file paths always include ISO date."
+  ],
+  "prompts": {
+    "factcheck": "Insert an AI fact-check step into this workflow before it writes to Notion.",
+    "switch-model": "Replace any gpt-3.5 nodes with gpt-4o-mini.",
+    "tag-dating": "Modify all Obsidian writes so filenames are prefixed with today's ISO date."
+  }
+}

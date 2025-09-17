@@ -1,0 +1,35 @@
+.env
+.env.*
+node_modules/
+dist/
+build/
+*.log
+*.DS_Store
+ObsidianVault/.obsidian/
+.cache/
+.vscode/
+.idea/
+# Node/Env
+node_modules/
+.env
+.env.*
+.npmrc
+
+# Python
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor/Container
+.vscode/*.log
+*.code-workspace
+
+# Build/Artifacts
+*.zip
+*.tar.gz
+
+# Optional: keep ObsidianVault tracked (comment out to ignore large assets)
+# ObsidianVault/.trash/

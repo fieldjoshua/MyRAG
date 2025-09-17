@@ -1,0 +1,29 @@
+name: Backup Personal RAG Repo
+
+on:
+  schedule:
+    - cron: "0 7 * * *"  # run daily at 07:00 UTC
+  workflow_dispatch:     # allow manual run
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Git
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+
+      - name: Commit and push changes
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "Automated backup: $(date -u)"
+            git push
+          fi

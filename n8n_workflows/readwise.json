@@ -1,0 +1,105 @@
+{
+  "name": "Readwise (Schedule → Readwise API → Obsidian → Notion)",
+  "nodes": [
+    {
+      "id": "CronReadwise",
+      "name": "Cron: Hourly",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [100, 100],
+      "parameters": { "triggerTimes": [{ "mode": "everyHour" }] }
+    },
+    {
+      "id": "Fetch",
+      "name": "HTTP: Get Readwise Highlights",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [320, 100],
+      "parameters": {
+        "url": "https://readwise.io/api/v2/export/",
+        "options": { "headers": { "Authorization": "Token {{$env.READWISE_TOKEN}}" } }
+      }
+    },
+    {
+      "id": "TransformMarkdown",
+      "name": "Function: Highlights → Markdown",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 2,
+      "position": [540, 100],
+      "parameters": {
+        "functionCode": "try {\n  const items = Array.isArray($json.results) ? $json.results : [];\n  const files = items.map((h, i) => {\n    const source = h.source || 'Unknown';\n    const title = (h.title || source).replace(/\n/g,' ').trim();\n    const lines = (h.highlights || []).map(x => `- ${x.text}`);\n    const md = `# ${title}\n\nSource: ${source}\n\n` + lines.join('\n');\n    const path = `/Clippings/${title.replace(/[^a-z0-9_-]/gi,'_')}.md`;\n    return { filePath: path, content: md, include_notion: /#include_notion/.test(md), factcheck: /#factcheck/.test(md) };\n  });\n  return files;\n} catch (e) { return [{ error: e.message }] }"
+      }
+    },
+    {
+      "id": "WriteFiles",
+      "name": "Write Files to Obsidian",
+      "type": "n8n-nodes-base.writeBinaryFile",
+      "typeVersion": 1,
+      "position": [760, 100],
+      "parameters": {
+        "fileName": "={{$env.OBSIDIAN_VAULT_PATH + $json.filePath}}",
+        "useRawText": true,
+        "rawText": "={{$json.content}}"
+      }
+    },
+    {
+      "id": "IFFactcheck",
+      "name": "IF: #factcheck",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [980, 100],
+      "parameters": { "conditions": { "boolean": [{ "value1": "={{$json.factcheck}}" }] } }
+    },
+    {
+      "id": "LLMFactcheck",
+      "name": "LLM: Fact-check",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 3,
+      "position": [1200, 60],
+      "credentials": { "openAiApi": { "id": "={{$env.OPENAI_API_KEY}}", "name": "OpenAI API" } },
+      "parameters": {
+        "operation": "chatCompletion",
+        "model": "gpt-4o-mini",
+        "messages": [
+          { "role": "system", "content": "Return JSON: { verdict: 'pass'|'fail', notes: string }" },
+          { "role": "user", "content": "{{$json.content}}" }
+        ],
+        "responseFormat": "json"
+      }
+    },
+    {
+      "id": "IFIncludeNotion",
+      "name": "IF: include_notion",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1200, 160],
+      "parameters": { "conditions": { "boolean": [{ "value1": "={{$json.include_notion}}" }] } }
+    },
+    {
+      "id": "NotionPush",
+      "name": "Notion: Create Knowledge Page",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2,
+      "position": [1420, 160],
+      "credentials": { "notionApi": { "id": "={{$env.NOTION_TOKEN}}", "name": "Notion API" } },
+      "parameters": {
+        "resource": "databasePage",
+        "operation": "create",
+        "databaseId": "={{$env.NOTION_DB_KNOWLEDGE}}",
+        "propertiesUi": { "property": [ { "key": "Title", "type": "title", "title": [{ "text": { "content": "={{$json.filePath.split('/').pop().replace('.md','')}}" } }] } ] },
+        "blocksUi": { "block": [ { "type": "paragraph", "text": "={{$json.content}}" } ] }
+      }
+    }
+  ],
+  "connections": {
+    "CronReadwise": { "main": [[ { "node": "Fetch", "type": "main", "index": 0 } ]] },
+    "Fetch": { "main": [[ { "node": "TransformMarkdown", "type": "main", "index": 0 } ]] },
+    "TransformMarkdown": { "main": [[ { "node": "WriteFiles", "type": "main", "index": 0 }, { "node": "IFFactcheck", "type": "main", "index": 0 }, { "node": "IFIncludeNotion", "type": "main", "index": 0 } ]] },
+    "IFFactcheck": { "main": [[ { "node": "LLMFactcheck", "type": "main", "index": 0 } ], [ ] ] },
+    "IFIncludeNotion": { "main": [[ { "node": "NotionPush", "type": "main", "index": 0 } ], [ ] ] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}
+
+
